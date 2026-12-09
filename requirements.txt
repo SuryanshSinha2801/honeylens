@@ -1,0 +1,28 @@
+# Data
+pandas
+numpy
+python-dotenv
+requests
+geoip2
+# Statistics and machine learning
+scipy
+statsmodels
+scikit-learn
+imbalanced-learn
+# Charts, graphs and images
+matplotlib
+seaborn
+plotly
+networkx
+wordcloud
+Pillow
+# Automated EDA reports
+ydata-profiling
+sweetviz
+dtale
+setuptools<81
+# Notebooks, dashboard and tests
+jupyter
+jupytext
+streamlit
+pytest
