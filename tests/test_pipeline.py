@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 import requests
 
-from honeylens import clean, collect, config, enrich, features, firewall, malware_images, synthetic
+from honeylens import clean, collect, config, enrich, features, firewall, malware_images, synthetic, text, viz
 
 IP = "198.18.0.5"
 
@@ -294,3 +294,76 @@ def test_graph_only_uses_the_selected_sessions(con, ds):
 def test_too_little_data_is_refused():
     with pytest.raises(ValueError, match="14 days"):
         firewall.simulate(visits(("a", "2026-12-01", "Scan"), ("a", "2026-12-05", "Scan")))
+
+
+# --- hostile input -----------------------------------------------------------------------------
+
+@pytest.mark.parametrize("line", [
+    json.dumps(event("login.failed", "20:44:01", ip="../../v2/x?y=")), json.dumps(event("login.failed", "20:44:01", ip=["1"])),
+    json.dumps(event("login.failed", "20:44:01", ip="fe80::1%/../x")), json.dumps(event("login.failed", "20:44:01", session={"a": 1})),
+    json.dumps(event("login.failed", "not-a-time")), json.dumps(event("session.file_download", "20:44:01", shasum="../../x")),
+    '{"a":' + "[" * 200_000 + "]" * 200_000 + "}", '{"a":' + "9" * 5000 + "}",
+], ids=["path as ip", "list as ip", "zone in ip", "dict as session", "bad time", "path as hash", "deep nesting", "huge number"])
+def test_hostile_lines_are_counted_as_bad(con, ds, line):
+    write(ds, [line, *ATTACK])
+    report = collect.load_logs(con, ds.raw)
+    assert (report["bad_lines"], report["new_events"]) == (1, len(ATTACK))
+
+
+def test_odd_attacker_text_is_stored_not_fatal(con, ds):
+    rows = [event("session.connect", "20:44:00", src_port=10**30, dst_port=2222),
+            event("login.failed", "20:44:01", username="a\x00b", password="\ud800'); DROP TABLE events;--"),
+            event("session.file_download", "20:44:02", url="http://x/\udfff", shasum="a" * 64)]
+    report, _ = load(con, ds, rows)
+    assert (report["bad_lines"], report["new_events"]) == (0, 3)
+    assert con.execute("SELECT password FROM events WHERE password IS NOT NULL").fetchone()[0].startswith("\\ud800')")
+    assert con.execute("SELECT src_port FROM events ORDER BY event_id").fetchone()[0] is None
+
+
+@pytest.mark.parametrize("raw,shown", [
+    ("wget http://203.0.113.9/x.sh", "wget http://[ip]/x.sh"), ("tftp 203.0.113.9.", "tftp [ip]."),
+    ("curl http://3405803785/x", "curl http://[ip]/x"), ("curl http://0xCB007109/x", "curl http://[ip]/x"),
+    ("ping6 2001:db8::1", "ping6 [ip]"), ("wget http://[2001:db8::1]:80/x", "wget http://[[ip]]:80/x"),
+    ("date 10:20:30", "date 10:20:30"), ("libssh2_1.10.0", "libssh2_1.10.0"), ("std::string", "std::string"),
+    ("\x1b[2Jhi", "\\x1b[2Jhi"), ("\u202egnp.exe", "\\u202egnp.exe"), ("x" * 400, "x" * 300 + "..."),
+])
+def test_attacker_text_is_made_safe(raw, shown):
+    assert text.safe(raw) == shown
+
+
+def test_ip_after_tokenising_is_hidden():
+    assert text.tokenise("tftp 203.0.113.9 -g") == ["tftp", "<ip>", "-g"]
+
+
+def test_chart_survives_formula_characters():
+    viz.plt.switch_backend("Agg")
+    fig, ax = viz.plt.subplots()
+    viz.bar(ax, pd.Series({"pa$$word": 5, r"$\frac$": 4, "203.0.113.9": 3, "203.0.113.8": 2}), "Most tried password: pa$$word", "Tries")
+    fig.canvas.draw()
+    assert [b.get_width() for b in ax.patches] == [4, 5, 5]  # the two addresses are merged as [ip]
+    viz.plt.close(fig)
+
+
+def test_api_keys_do_not_follow_redirects():
+    seen = []
+
+    class Http:
+        def get(self, url, **kw):
+            seen.append(kw.get("allow_redirects"))
+            return Reply(302)
+
+    assert enrich.abuseipdb(Http(), IP, "k") == {"abuse_status": "failed"}
+    assert enrich.greynoise(Http(), IP, "k") == {"scanner_status": "failed"}
+    assert seen == [False, False]
+
+
+def test_small_files_cannot_be_rebuilt_from_their_picture(tmp_path):
+    src = tmp_path / "in"
+    src.mkdir()
+    content = np.random.default_rng(0).integers(0, 256, 4096, dtype=np.uint8)
+    (src / ("Z" * 64)).write_bytes(content.tobytes())
+    malware_images.convert(src, tmp_path / "out")
+    [picture] = (tmp_path / "out").glob("*.png")
+    assert "Z" not in picture.stem  # named by hash, not by whatever the file was called
+    pixels = np.asarray(malware_images.Image.open(picture)).ravel()
+    assert (pixels == content).mean() < 0.05

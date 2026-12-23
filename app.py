@@ -1,4 +1,5 @@
 """HoneyLens dashboard. Start it with: streamlit run app.py"""
+import html
 import json
 
 import networkx as nx
@@ -9,6 +10,7 @@ import streamlit as st
 
 from honeylens import config, features
 from honeylens.graph import file_groups, from_links, load_links
+from honeylens.text import safe, safe_counts
 from honeylens.viz import ATTACK_COLOURS, BLUE, GRAY, GRID, MUTED, ORANGE
 
 st.set_page_config(page_title="HoneyLens", page_icon=":material/hive:", layout="wide")
@@ -129,11 +131,11 @@ left, right = st.columns(2)
 for col, field, title in ((left, "username", "Most tried usernames"), (right, "password", "Most tried passwords")):
     with col:
         st.subheader(title)
-        top = fe[field].dropna().value_counts().head(10).iloc[::-1]
+        top = safe_counts(fe[field].dropna().value_counts(), 40).head(10).iloc[::-1]
         if top.empty:
             st.caption("No logins were tried.")
         else:
-            fig = go.Figure(go.Bar(x=top.values, y=[f"{v} " for v in top.index], orientation="h", marker_color=BLUE, text=[f"{n:,}" for n in top.values],
+            fig = go.Figure(go.Bar(x=top.values, y=[f"{html.escape(v)} " for v in top.index], orientation="h", marker_color=BLUE, text=[f"{n:,}" for n in top.values],
                                    textposition="outside", cliponaxis=False, hovertemplate="%{y}: %{x:,} tries<extra></extra>"))
             fig.update_yaxes(type="category")
             fig.update_xaxes(showticklabels=False, showgrid=False)
@@ -180,6 +182,8 @@ if cmds.empty:
 else:
     table = cmds.merge(f[["session", "ip_id", "country"]], on="session")
     table["Time (IST)"] = table["timestamp"].dt.tz_convert(config.IST).dt.strftime("%d %b %H:%M:%S")
+    # The leading ' stops a spreadsheet running the command as a formula if someone downloads this table.
+    table["input"] = table["input"].map(safe).map(lambda c: "'" + c if c.startswith(("=", "+", "-", "@")) else c)
     st.dataframe(table[["Time (IST)", "country", "ip_id", "input"]].rename(columns={"country": "Country", "ip_id": "Attacker", "input": "Command"}),
                  hide_index=True, height=320)
 st.caption(f"Data from {first:%d %b %Y} to {last:%d %b %Y}. Attackers are shown by anonymous id, never by IP address.")

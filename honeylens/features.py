@@ -94,7 +94,7 @@ def build_sessions(con: sqlite3.Connection) -> int:
         s[dst] = s[src].dt.tz_convert(IST).map(lambda t: t.isoformat(timespec="milliseconds"), na_action="ignore")
     cols = ["start_ist", "end_ist", "duration_s", *counts, "password_entropy", "client_family"]
     rows = s[cols].astype(object).where(s[cols].notna(), None)
-    con.executemany(f"UPDATE sessions SET {', '.join(c + ' = ?' for c in cols)} WHERE session = ?",
+    con.executemany(f"UPDATE sessions SET {', '.join(c + ' = ?' for c in cols)} WHERE session = ?",  # nosec B608 - fixed column names
                     [(*r, sid) for sid, r in zip(rows.index, rows.itertuples(index=False, name=None))])
     con.commit()
     return len(s)

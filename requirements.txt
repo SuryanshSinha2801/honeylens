@@ -20,7 +20,8 @@ Pillow
 ydata-profiling
 sweetviz
 dtale
-setuptools<81
+# ydata-profiling needs pkg_resources, which setuptools 82 removed
+setuptools>=80.10.2,<81
 # Notebooks, dashboard and tests
 jupyter
 jupytext

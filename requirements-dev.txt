@@ -1,0 +1,4 @@
+# Tools used by security_check.py
+pip-audit
+bandit
+detect-secrets

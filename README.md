@@ -14,8 +14,12 @@ Use Python 3.11. Some of the libraries do not support newer versions yet.
 ```powershell
 py -3.11 -m venv .venv
 .venv\Scripts\activate
-pip install -r requirements.txt
+pip install --require-hashes -r requirements.lock
 ```
+
+`requirements.lock` holds the exact tested versions with checksums, so a tampered or surprise release cannot get in.
+`requirements.txt` lists only what the project uses directly. After changing it, rebuild the lock file with the command
+at the top of `requirements.lock`.
 
 ## Run it
 
@@ -57,6 +61,19 @@ folder and copy back only its output folder (pictures and `file_stats.csv`) into
 | `notebooks/` | One notebook per syllabus module, plus the firewall simulation | Modules 1 to 6 |
 | `app.py` | Streamlit dashboard | FR-DSH |
 | `outputs/<dataset>/` | `sessions.csv`, data dictionary, figures, reports and `results.json` | |
+
+## Security
+
+```powershell
+python security_check.py
+```
+
+Run this before every commit and push. It looks for vulnerable packages, unsafe code, API keys, public IP addresses and
+files that must stay private, both in the current files and in Git's history. It also checks that the dashboard is only
+reachable from this laptop. Vulnerabilities that do not affect the project are listed with the reason.
+
+Everything attackers type is treated as hostile: damaged or malicious log lines are skipped and counted, and usernames,
+passwords and commands go through `text.safe()` before they are shown.
 
 ## Privacy
 

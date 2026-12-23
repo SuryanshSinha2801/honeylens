@@ -7,6 +7,7 @@ from matplotlib.colors import LinearSegmentedColormap
 
 from .config import Dataset
 from .features import ATTACK_TYPES
+from .text import safe, safe_counts
 
 # Colour-blind-checked palette. Keep the order: it is what keeps neighbours distinguishable.
 PALETTE = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
@@ -45,9 +46,11 @@ def save(fig, name: str, ds: Dataset) -> None:
 
 
 def bar(ax, values: pd.Series, title: str, xlabel: str) -> None:
-    """Ranked horizontal bars, largest at the top, each labelled with its value."""
-    v = values.iloc[::-1]
-    bars = ax.barh([str(i) for i in v.index], v.values, color=BLUE, height=0.65)
+    """Ranked horizontal bars, largest at the top, each labelled with its value. Labels may be attacker text."""
+    v = safe_counts(values).iloc[::-1]
+    # A "$" starts a formula in matplotlib: a password like pa$$word would crash the chart.
+    title = safe(title, 120).replace("$", r"\$")
+    bars = ax.barh([i.replace("$", r"\$") for i in v.index], v.values, color=BLUE, height=0.65)
     ax.bar_label(bars, labels=[f"{x:,.0f}" for x in v.values], padding=3, color=MUTED, fontsize=9)
     ax.set(title=title, xlabel=xlabel)
     ax.grid(False)

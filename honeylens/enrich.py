@@ -53,7 +53,7 @@ def get(http, url: str, *, tries: int = 4, sleep=time.sleep, **kwargs):
 
 def abuseipdb(http, ip: str, key: str, **kw) -> dict:
     r = get(http, "https://api.abuseipdb.com/api/v2/check", params={"ipAddress": ip, "maxAgeInDays": 90},
-            headers={"Key": key, "Accept": "application/json"}, **kw)
+            headers={"Key": key, "Accept": "application/json"}, allow_redirects=False, **kw)  # never carry the key to another site
     if r.status_code in (401, 403):
         raise PermissionError("AbuseIPDB rejected the API key")
     if r.status_code != 200:
@@ -62,7 +62,8 @@ def abuseipdb(http, ip: str, key: str, **kw) -> dict:
 
 
 def greynoise(http, ip: str, key: str, **kw) -> dict:
-    r = get(http, f"https://api.greynoise.io/v3/community/{ip}", headers={"key": key, "Accept": "application/json"}, **kw)
+    r = get(http, f"https://api.greynoise.io/v3/community/{ip}", headers={"key": key, "Accept": "application/json"},
+            allow_redirects=False, **kw)
     if r.status_code in (401, 403):
         raise PermissionError("GreyNoise rejected the API key")
     if r.status_code == 404:  # GreyNoise has not seen this IP scanning
@@ -121,12 +122,13 @@ def match_blocklists(ips: list[str], nets: list) -> set[str]:
 
 def _save(con, ip: str, values: dict) -> None:
     cols = ", ".join(f"{k} = ?" for k in values)
-    con.execute(f"UPDATE ip_enrichment SET {cols}, queried_at = ? WHERE src_ip = ?", (*values.values(), _now(), ip))
+    con.execute(f"UPDATE ip_enrichment SET {cols}, queried_at = ? WHERE src_ip = ?",  # nosec B608 - column names come from this file
+                (*values.values(), _now(), ip))
 
 
 def _pending(con, column: str) -> list[str]:
-    ips = [r[0] for r in con.execute(f"SELECT src_ip FROM ip_enrichment WHERE {column} = 'pending' ORDER BY src_ip")]
-    random.Random(SEED).shuffle(ips)
+    ips = [r[0] for r in con.execute(f"SELECT src_ip FROM ip_enrichment WHERE {column} = 'pending' ORDER BY src_ip")]  # nosec B608
+    random.Random(SEED).shuffle(ips)  # nosec B311 - sampling order, not a secret
     return ips
 
 
