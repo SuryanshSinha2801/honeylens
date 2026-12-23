@@ -81,10 +81,10 @@ def secret_patterns() -> list[str]:
     return [f"{f}:{x['line_number']}: {x['type']}" for f, hits in found.items() for x in hits]
 
 
-def _published() -> dict[str, str]:
+def _published(skip: str = "") -> dict[str, str]:
     """Current files plus everything ever committed: deleting a file does not remove it from Git's history."""
-    texts = {f: (ROOT / f).read_text(encoding="utf-8", errors="replace") for f in files()}
-    r = run("git", "log", "--all", "-p", "--text", "--format=%B")
+    texts = {f: (ROOT / f).read_text(encoding="utf-8", errors="replace") for f in files() if f != skip}
+    r = run("git", "log", "--all", "-p", "--text", "--format=%B", "--", ".", *([f":(exclude){skip}"] if skip else []))
     if r.returncode:
         raise RuntimeError(r.stderr.strip())
     return {**texts, "Git history": r.stdout}
@@ -105,11 +105,9 @@ def own_secrets() -> list[str]:
 
 
 def attacker_ips() -> list[str]:
-    """No public IP address in anything Git holds (NFR-LEG-01). requirements.lock holds version numbers instead."""
+    """No public IP address in anything Git holds (NFR-LEG-01). requirements.lock is skipped: its version numbers can look like IPs."""
     out = []
-    for where, content in _published().items():
-        if where == "requirements.lock":
-            continue
+    for where, content in _published(skip="requirements.lock").items():
         for ip in sorted(set(IPV4.findall(content))):
             try:
                 if ipaddress.ip_address(ip).is_global:
